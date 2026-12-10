@@ -1,0 +1,84 @@
+{
+	"name": "@tieclip/review",
+	"version": "0.1.0",
+	"description": "Comments and drawings on a live page, saved as files your coding agent reads, acts on and answers. Works with Vite, Next.js, webpack or static files.",
+	"license": "MIT",
+	"author": "Alessandro Amato (https://tieclip.ai)",
+	"contributors": [
+		"Tom (https://github.com/tom-mu)"
+	],
+	"homepage": "https://tieclip.ai/tools/review",
+	"bugs": {
+		"url": "https://github.com/NeueHaus/tieclip-review/issues"
+	},
+	"type": "module",
+	"keywords": [
+		"review",
+		"feedback",
+		"comments",
+		"annotation",
+		"design-review",
+		"vite-plugin",
+		"agent",
+		"claude",
+		"codex",
+		"cursor",
+		"llm"
+	],
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/NeueHaus/tieclip-review.git"
+	},
+	"engines": {
+		"node": ">=18"
+	},
+	"sideEffects": [
+		"./dist/auto.js"
+	],
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"default": "./dist/index.js"
+		},
+		"./auto": {
+			"types": "./dist/auto.d.ts",
+			"default": "./dist/auto.js"
+		},
+		"./vite": {
+			"types": "./dist/server/vite.d.mts",
+			"default": "./dist/server/vite.mjs"
+		},
+		"./store": {
+			"types": "./dist/server/store.d.mts",
+			"default": "./dist/server/store.mjs"
+		},
+		"./handler": {
+			"types": "./dist/server/api.d.mts",
+			"default": "./dist/server/api.mjs"
+		},
+		"./package.json": "./package.json"
+	},
+	"types": "./dist/index.d.ts",
+	"bin": {
+		"review": "./dist/bin/review.mjs"
+	},
+	"files": [
+		"dist",
+		"agent",
+		"README.md",
+		"CHANGELOG.md",
+		"LICENSE"
+	],
+	"scripts": {
+		"build": "node build.mjs",
+		"dev": "node build.mjs --watch",
+		"check": "tsc --noEmit",
+		"prepack": "node build.mjs"
+	},
+	"devDependencies": {
+		"typescript": "^5.9.3"
+	},
+	"publishConfig": {
+		"access": "public"
+	}
+}
