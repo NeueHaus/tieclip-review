@@ -104,16 +104,20 @@ Instead of the script tag you can import it in your code:
 the layer to each HTML page and passes WebSockets (hot reload) through.
 
 ```bash
-npx review serve --proxy http://localhost:8000   # then open http://127.0.0.1:4400
+npx @tieclip/review serve --proxy http://localhost:8000   # then open http://127.0.0.1:4400
 ```
 
 ### A static site
 
 ```bash
-npx review serve --root ./public                  # then open http://127.0.0.1:4400/?review
+npx @tieclip/review serve --root ./public                  # then open http://127.0.0.1:4400/?review
 ```
 
 It serves the folder and adds the layer to each HTML page.
+
+These two use the full name, `npx @tieclip/review`, because the project may not have the package
+installed. Without it, `npx review` downloads an unrelated npm package named `review`. In a
+project that has the package, `npx review` runs this one.
 
 ## The listener
 
