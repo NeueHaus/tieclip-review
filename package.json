@@ -60,7 +60,7 @@
 	},
 	"types": "./dist/index.d.ts",
 	"bin": {
-		"review": "./dist/bin/review.mjs"
+		"review": "dist/bin/review.mjs"
 	},
 	"files": [
 		"dist",
