@@ -3,6 +3,16 @@ import type { ReviewTheme } from '../index.js';
 export interface ReviewPluginOptions {
 	/** Where the notes go, relative to the Vite root. Default "feedback". */
 	dir?: string;
+	/**
+	 * Start this coding agent on each new comment, while the dev server runs: `claude -p`,
+	 * `codex exec` or `gemini -p`. The agent must be installed and logged in. Default: none.
+	 */
+	agent?: 'claude' | 'codex' | 'gemini';
+	/**
+	 * Start the agent also when the dev server answers other devices (`--host`). A comment becomes
+	 * the agent's prompt, so anyone who can open the page can then ask for a change. Default false.
+	 */
+	agentOnLan?: boolean;
 	/** The path of the store's API. Default "/__review/api". */
 	base?: string;
 	/**

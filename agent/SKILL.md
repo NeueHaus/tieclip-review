@@ -1,6 +1,6 @@
 ---
 name: review
-description: Work through the comments and drawings people leave on the running site with the review layer (@tieclip/review, saved in feedback/). Use when the user says "go through the feedback", "watch the feedback", "check my comments", "do my notes", "review comments", or talks about pins, scribbles or comments on the page.
+description: Work through the comments and drawings people leave on the running site with the review layer (@tieclip/review, saved in feedback/). Use when the user says "go through the feedback", "check my comments", "do my notes", "review comments", or talks about pins, scribbles or comments on the page.
 ---
 
 # Review comments
@@ -23,7 +23,9 @@ it, but the reviewer sees nothing until it runs.
 2. If no listener runs, start the project's dev server (the `dev` script) in the background. If
    the project does not use Vite, start `npx review serve` (with `--root <folder>` or
    `--proxy <app url>` if the README of the project or its setup says so). Then check again.
-3. To work on comments as they come in, use live mode (below).
+
+Usually nobody asks you: the listener starts you on each new comment by itself (the `agent`
+option of the Vite plugin, or `review serve --agent`), and its prompt says which comments to do.
 
 ## Steps
 
@@ -49,23 +51,6 @@ it, but the reviewer sees nothing until it runs.
 How a reply reads: plain prose, past tense, one or two sentences that say what changes on the
 screen ("Made the button 40px high and moved it 24px away from the list."). No file paths, no
 markdown, no "let me know".
-
-## Live mode
-
-When the user asks you to work on comments as they arrive ("watch the feedback", "stay on the
-comments", "live review"):
-
-1. Work through the inbox first (the steps above). `watch` reports only what changes after it
-   starts.
-2. Run `npx review watch --json` as a background command whose output you are told about (in
-   Claude Code: the Monitor tool, or Bash with `run_in_background`). It prints one JSON object
-   per line: `{"event": "new" | "changed", "note": {…}}` or `{"event": "removed", "id": "…"}`.
-3. For each line, act only when `note.status` is `open` and the last message in `note.thread`
-   is not yours. Your own replies also come back as `changed`: skip them, or you answer
-   yourself. A reply from the reviewer on a ready comment opens it again; work on it as on a new
-   one.
-4. Take one comment at a time, with the steps above, and tell the user in one line what you did.
-5. Stop the watch when the user says so, or when the listener stops (`npx review status`).
 
 ## Rules
 

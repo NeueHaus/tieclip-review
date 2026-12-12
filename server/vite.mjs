@@ -6,8 +6,12 @@
  *
  *   import { review } from '@tieclip/review/vite';
  *   plugins: [review()]
+ *
+ * With `agent: 'claude' | 'codex' | 'gemini'` the dev server also starts that agent on each new
+ * comment (agent.mjs).
  */
 import { resolve } from 'node:path';
+import { isLocalHost, startAgent } from './agent.mjs';
 import { createHandler } from './api.mjs';
 import { announce } from './listener.mjs';
 import { createStore } from './store.mjs';
@@ -31,6 +35,18 @@ export function review(options = {}) {
 				if (!(await handle(req, res))) next();
 			});
 			const update = announce(dir, { kind: 'vite' });
+			if (options.agent) {
+				const log = (message) => server.config.logger.info(`[review] ${message}`);
+				if (isLocalHost(server.config.server?.host) || options.agentOnLan) {
+					const stop = startAgent(dir, options.agent, { cwd: process.cwd(), log });
+					// a restart (a config change) makes a new server: the old runner stops with the old one
+					server.httpServer?.once('close', stop);
+				} else {
+					log(
+						"The agent does not start: the dev server lets other devices write comments, and a comment becomes the agent's prompt. Set agentOnLan: true to start it anyway."
+					);
+				}
+			}
 			server.httpServer?.once('listening', () => {
 				const url = server.resolvedUrls?.local?.[0];
 				if (url) update({ url });

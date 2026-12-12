@@ -1,14 +1,16 @@
 /**
  * `review init`: sets the package up in the project in the current folder. It finds the setup
  * (Vite or another), adds the plugin or prints the exact lines to add, ignores feedback/ in git,
- * adds a `review` script and installs the agent instructions. It asks before it changes a file
- * that is already there, and never changes one without saying so.
+ * adds a `review` script, installs the agent instructions and, if the person wants it, makes the
+ * listener start the agent (Claude Code, Codex or Gemini CLI) on each new comment. It asks before it
+ * changes a file that is already there, and never changes one without saying so.
  */
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
+import { AGENTS, locate } from '../server/agent.mjs';
 
 /** The agent instructions, shipped next to dist/ in the package (this file is dist/bin/init.mjs, or bin/init.mjs in the source). */
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -60,30 +62,36 @@ export async function init(options) {
 		const setup = detect(cwd, deps);
 		say(`\n@tieclip/review: setting up ${pkg.name ?? 'this project'} (${setup.label}).\n`);
 
-		// 1. the listener and the client
-		say('The listener (saves comments while it runs) and the layer on the page:');
-		if (setup.kind === 'vite') await setUpVite(setup, { cwd, dir, confirm, done, skip, say });
-		else printSnippets(setup, { cwd, dir, say });
+		// 1. the agent, first: the listener's setup names it
+		say('The agent:');
+		const agent = await pickAgent(options.agent, rl);
+		const auto = agent !== 'none' && (await pickAuto(agent, { confirm, say }));
 
-		// 2. git
+		// 2. the listener and the client
+		say('\nThe listener (saves comments while it runs) and the layer on the page:');
+		const run = auto ? agent : null;
+		if (setup.kind === 'vite') await setUpVite(setup, { cwd, dir, run, confirm, done, skip, say });
+		else printSnippets(setup, { cwd, dir, run, say });
+
+		// 3. git
 		say('\nGit:');
 		await ignore(cwd, dir, { done, skip });
 
-		// 3. scripts
+		// 4. scripts
 		say('\npackage.json:');
 		const scripts = { review: 'review' };
-		if (setup.kind !== 'vite') scripts['review:serve'] = serveCommand(setup, dir);
+		if (setup.kind !== 'vite') scripts['review:serve'] = serveCommand(setup, dir, run);
 		if (dir !== 'feedback') scripts.review = `review --dir ${dir}`;
 		await addScripts(pkgPath, pkg, scripts, { confirm, done, skip });
 
-		// 4. the agent
-		say('\nThe agent:');
-		const agent = await pickAgent(options.agent, rl);
-		if (agent === 'claude' || agent === 'both') await installSkill(cwd, { confirm, done, skip });
-		if (agent === 'agents' || agent === 'both') await installAgentsMd(cwd, { confirm, done, skip });
+		// 5. the agent's instructions
+		say('\nThe agent instructions:');
+		if (agent === 'claude') await installSkill(cwd, { confirm, done, skip });
+		if (agent === 'codex') await installAgentsMd(cwd, 'AGENTS.md', { confirm, done, skip });
+		if (agent === 'gemini') await installAgentsMd(cwd, 'GEMINI.md', { confirm, done, skip });
 		if (agent === 'none') skip('No agent instructions written.');
 
-		say(`\nDone. ${nextSteps(setup)}`);
+		say(`\nDone. ${nextSteps(setup, agent, auto)}`);
 	} catch (error) {
 		console.error(`\nreview init: ${error instanceof Error ? error.message : error}`);
 		process.exitCode = 1;
@@ -119,11 +127,12 @@ function ownHtml(deps) {
 	return null;
 }
 
-async function setUpVite(setup, { cwd, dir, confirm, done, skip, say }) {
-	const option = dir === 'feedback' ? '' : `{ dir: '${dir}' }`;
-	const call = setup.ownHtml
-		? `review({ ${dir === 'feedback' ? '' : `dir: '${dir}', `}inject: false })`
-		: `review(${option})`;
+async function setUpVite(setup, { cwd, dir, run, confirm, done, skip, say }) {
+	const keys = [];
+	if (dir !== 'feedback') keys.push(`dir: '${dir}'`);
+	if (setup.ownHtml) keys.push('inject: false');
+	if (run) keys.push(`agent: '${run}'`);
+	const call = keys.length ? `review({ ${keys.join(', ')} })` : 'review()';
 	const importLine = "import { review } from '@tieclip/review/vite';";
 	if (!setup.config) {
 		say(
@@ -132,8 +141,11 @@ async function setUpVite(setup, { cwd, dir, confirm, done, skip, say }) {
 	} else {
 		const path = join(cwd, setup.config);
 		const source = await readFile(path, 'utf8');
-		if (source.includes('@tieclip/review/vite')) skip(`${setup.config} has the plugin already.`);
-		else {
+		if (source.includes('@tieclip/review/vite')) {
+			skip(`${setup.config} has the plugin already.`);
+			if (run && !source.includes(`agent: '${run}'`))
+				say(`  ! To start the agent on each new comment, change the call to ${call}.`);
+		} else {
 			const next = addVitePlugin(source, importLine, call);
 			if (!next) {
 				say(
@@ -187,8 +199,8 @@ if (import.meta.env.DEV) {
 }`;
 }
 
-function printSnippets(setup, { dir, say }) {
-	const serve = serveCommand(setup, dir);
+function printSnippets(setup, { dir, run, say }) {
+	const serve = serveCommand(setup, dir, run);
 	if (setup.kind === 'next') {
 		say(`  Next.js has no Vite, so \`review serve\` is the listener. Run it next to \`next dev\`: npm run review:serve
 
@@ -234,10 +246,11 @@ function printSnippets(setup, { dir, say }) {
 	}
 }
 
-function serveCommand(setup, dir) {
+function serveCommand(setup, dir, run) {
 	const d = dir === 'feedback' ? '' : ` --dir ${dir}`;
-	if (setup.kind === 'static') return `review serve --root ${setup.root}${d}`;
-	return `review serve${d}`;
+	const a = run ? ` --agent ${run}` : '';
+	if (setup.kind === 'static') return `review serve --root ${setup.root}${d}${a}`;
+	return `review serve${d}${a}`;
 }
 
 async function ignore(cwd, dir, { done, skip }) {
@@ -283,29 +296,38 @@ async function pickAgent(given, rl) {
 	const map = {
 		claude: 'claude',
 		'claude-code': 'claude',
-		agents: 'agents',
-		'agents.md': 'agents',
-		codex: 'agents',
-		cursor: 'agents',
-		copilot: 'agents',
-		both: 'both',
+		codex: 'codex',
+		gemini: 'gemini',
 		none: 'none'
 	};
 	if (given) {
 		const agent = map[given.toLowerCase()];
-		if (!agent) throw new Error(`--agent takes claude, agents, both or none, not "${given}".`);
+		if (!agent) throw new Error(`--agent takes claude, codex, gemini or none, not "${given}".`);
 		return agent;
 	}
-	if (!rl) return 'both';
+	if (!rl) return 'claude';
 	const answer = await rl.question(
 		`  Which agent works on the comments?
-    1. Claude Code          (writes .claude/skills/review/SKILL.md)
-    2. Codex, Cursor, Copilot or another LLM  (writes a section in AGENTS.md)
-    3. Both
+    1. Claude Code   (writes .claude/skills/review/SKILL.md)
+    2. Codex         (writes a section in AGENTS.md)
+    3. Gemini CLI    (writes a section in GEMINI.md)
     4. None
-  [3] `
+  [1] `
 	);
-	return { 1: 'claude', 2: 'agents', 3: 'both', 4: 'none' }[answer.trim() || '3'] ?? 'both';
+	return { 1: 'claude', 2: 'codex', 3: 'gemini', 4: 'none' }[answer.trim() || '1'] ?? 'claude';
+}
+
+/** Whether the listener starts the agent on each new comment; says so when it is not installed. */
+async function pickAuto(agent, { confirm, say }) {
+	const { name, bin, install } = AGENTS[agent];
+	const yes = await confirm(
+		`  Start ${name} on its own when a comment comes in, while the dev server runs? (No: you ask it in a chat.)`
+	);
+	if (yes && !locate(agent))
+		say(
+			`  ! \`${bin}\` is not on this machine. Install it (${install}), then run \`${bin}\` once to log in.`
+		);
+	return yes;
 }
 
 async function installSkill(cwd, { confirm, done, skip }) {
@@ -323,33 +345,38 @@ async function installSkill(cwd, { confirm, done, skip }) {
 	done(`${rel}: the Claude Code skill.`);
 }
 
-async function installAgentsMd(cwd, { confirm, done, skip }) {
-	const target = join(cwd, 'AGENTS.md');
+async function installAgentsMd(cwd, file, { confirm, done, skip }) {
+	const target = join(cwd, file);
 	const block = `${MARK_START}\n${(await readFile(join(AGENT_DIR, 'AGENTS.md'), 'utf8')).trim()}\n${MARK_END}\n`;
 	if (!existsSync(target)) {
-		await writeFile(target, `# Agents\n\n${block}`);
-		return done('AGENTS.md: created, with the review section.');
+		await writeFile(target, `# ${file === 'GEMINI.md' ? 'Gemini' : 'Agents'}\n\n${block}`);
+		return done(`${file}: created, with the review section.`);
 	}
 	const source = await readFile(target, 'utf8');
 	const start = source.indexOf(MARK_START);
 	const end = source.indexOf(MARK_END);
 	if (start >= 0 && end > start) {
 		const now = source.slice(start, end + MARK_END.length + 1);
-		if (now === block) return skip('AGENTS.md: the review section is up to date.');
-		if (!(await confirm('  AGENTS.md has an older review section. Replace it?', false)))
-			return skip('AGENTS.md unchanged.');
+		if (now === block) return skip(`${file}: the review section is up to date.`);
+		if (!(await confirm(`  ${file} has an older review section. Replace it?`, false)))
+			return skip(`${file} unchanged.`);
 		await writeFile(target, source.slice(0, start) + block + source.slice(start + now.length));
-		return done('AGENTS.md: replaced the review section.');
+		return done(`${file}: replaced the review section.`);
 	}
 	await writeFile(target, `${source.replace(/\n*$/, '\n\n')}${block}`);
-	done('AGENTS.md: added the review section at the end.');
+	done(`${file}: added the review section at the end.`);
 }
 
-function nextSteps(setup) {
+function nextSteps(setup, agent, auto) {
 	let run = 'Run your dev server and `npm run review:serve`';
 	if (setup.kind === 'vite') run = 'Start your dev server';
 	if (setup.kind === 'static') run = 'Run `npm run review:serve`';
-	return `${run}, open a page with ?review and leave a comment. Then ask your agent to "go through the feedback", or run \`npx review\`.`;
+	const start = `${run}, open a page with ?review and leave a comment.`;
+	if (auto) {
+		const { name } = AGENTS[agent];
+		return `${start} ${name} starts on it a few seconds after you stop writing, and its reply shows on the pin. Its output goes to feedback/agent.log.`;
+	}
+	return `${start} Then ask your agent to "go through the feedback", or run \`npx review\`.`;
 }
 
 const indent = (text, n) => text.replace(/^/gm, ' '.repeat(n));

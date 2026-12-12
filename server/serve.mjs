@@ -7,17 +7,36 @@
  *   review serve --root ./public         also serves a static folder, with the layer in each page
  *   review serve --proxy localhost:3000  forwards everything else to the app, with the layer added
  *                                        (http or https: a staging or a live site works too)
+ *
+ * With --agent claude|codex|gemini it also starts that agent on each new comment (agent.mjs).
+ * With --root it reloads the open pages when a file in the folder changes, as a dev server does,
+ * so the reviewer sees the agent's change next to its reply.
  */
-import { createReadStream } from 'node:fs';
+import { createReadStream, watch } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import tls from 'node:tls';
 import { extname, join, normalize, resolve, sep } from 'node:path';
+import { AGENTS, isLocalHost, startAgent } from './agent.mjs';
 import { createHandler } from './api.mjs';
 import { announce } from './listener.mjs';
 import { createStore } from './store.mjs';
+
+const RELOAD = '/__review/reload';
+/**
+ * Reloads the page when the server says a file changed. A comment the reviewer is typing in the
+ * layer holds the reload back until the field is empty or loses focus.
+ */
+const RELOAD_TAG = `<script>(() => {
+	const reload = () => {
+		const field = document.querySelector('tieclip-review')?.shadowRoot?.activeElement;
+		if (field && 'value' in field && field.value) return setTimeout(reload, 1000);
+		location.reload();
+	};
+	new EventSource('${RELOAD}').onmessage = reload;
+})();</script>`;
 
 const TYPES = {
 	'.html': 'text/html; charset=utf-8',
@@ -41,7 +60,7 @@ const TYPES = {
 };
 
 /**
- * @param {{ dir?: string, port?: number, host?: string, root?: string, proxy?: string, inject?: boolean }} [options]
+ * @param {{ dir?: string, port?: number, host?: string, root?: string, proxy?: string, inject?: boolean, agent?: string, agentOnLan?: boolean }} [options]
  * @returns {Promise<{ url: string, close(): Promise<void> }>}
  */
 export async function serve(options = {}) {
@@ -54,11 +73,22 @@ export async function serve(options = {}) {
 		: null;
 	const handle = createHandler(createStore(dir));
 	const tag = '<script type="module" src="/__review/client/auto.js"></script>';
+	if (options.agent && !AGENTS[options.agent])
+		throw new Error(`--agent takes claude, codex or gemini, not "${options.agent}".`);
 
+	/** The open pages, each waiting for a reload (server-sent events). */
+	const pages = new Set();
 	const server = http.createServer(async (req, res) => {
 		if (await handle(req, res)) return;
 		if (target) return forward(req, res, target, inject ? tag : null);
-		if (root) return serveStatic(req, res, root, inject ? tag : null);
+		if (root && req.url === RELOAD) {
+			res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
+			res.write(': open\n\n');
+			pages.add(res);
+			req.once('close', () => pages.delete(res));
+			return;
+		}
+		if (root) return serveStatic(req, res, root, inject ? tag + RELOAD_TAG : null);
 		res.statusCode = 404;
 		res.setHeader('content-type', 'text/plain; charset=utf-8');
 		res.end(
@@ -74,9 +104,35 @@ export async function serve(options = {}) {
 	const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
 	const url = `http://${host.includes(':') ? `[${host}]` : host}:${port}`;
 	announce(dir, { kind: 'serve', url });
+
+	// a change in the folder (not in the comments' folder) reloads the open pages
+	let reloadTimer;
+	const files = root
+		? watch(root, { recursive: true }, (_event, name) => {
+				if (name && resolve(root, String(name)).startsWith(dir)) return;
+				clearTimeout(reloadTimer);
+				reloadTimer = setTimeout(() => {
+					for (const page of pages) page.write('data: reload\n\n');
+				}, 150);
+			})
+		: null;
+
+	let stopAgent = () => {};
+	if (options.agent && (isLocalHost(host) || options.agentOnLan)) {
+		stopAgent = startAgent(dir, options.agent);
+	} else if (options.agent) {
+		console.log(
+			`[review] The agent does not start: ${host} lets other devices write comments, and a comment becomes the agent's prompt. Add --agent-lan to start it anyway.`
+		);
+	}
 	return {
 		url,
-		close: () => new Promise((ok) => server.close(() => ok()))
+		close: () => {
+			stopAgent();
+			files?.close();
+			for (const page of pages) page.end();
+			return new Promise((ok) => server.close(() => ok()));
+		}
 	};
 }
 

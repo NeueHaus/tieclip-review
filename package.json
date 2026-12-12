@@ -1,7 +1,7 @@
 {
 	"name": "@tieclip/review",
-	"version": "0.1.0",
-	"description": "Comments and drawings on a live page, saved as files your coding agent reads, acts on and answers. Works with Vite, Next.js, webpack or static files.",
+	"version": "0.2.0",
+	"description": "Comments and drawings on a live page, saved as files. Your coding agent (Claude Code, Codex or Gemini CLI) starts on its own, makes the change and answers. Works with Vite, Next.js, webpack or static files.",
 	"license": "MIT",
 	"author": "Alessandro Amato (https://tieclip.ai)",
 	"contributors": [

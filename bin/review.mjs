@@ -18,10 +18,11 @@ const HELP = `review: comments and drawings on a live page, as files an agent ca
   review done | reopen | close <n>
   review watch                    print each new or changed comment as it arrives (--json: one per line)
   review status                   is a listener running?
-  review serve                    the listener without Vite (--port 4400, --root <folder>, --proxy <url>)
+  review serve                    the listener without Vite (--port 4400, --root <folder>, --proxy <url>,
+                                  --agent claude|codex|gemini: start that agent on each new comment)
   review init                     set it up in this project
 
-Options: --dir <folder> (default ./feedback), --as <name> (who replies; default "Agent", or $REVIEW_AUTHOR).
+Options: --dir <folder> (default ./feedback, or $REVIEW_DIR), --as <name> (who replies; default "Agent", or $REVIEW_AUTHOR).
 
 The page saves comments, and shows replies, only while a listener runs: the dev server with the
 Vite plugin, or \`review serve\`. This command line works on the files and needs no listener.`;
@@ -36,7 +37,7 @@ const option = (name, fallback) => {
 const words = args.filter((a, i) => !a.startsWith('--') && !VALUED.includes(args[i - 1]));
 const [command = 'inbox', ref, text] = words;
 
-const dir = resolve(option('dir', 'feedback'));
+const dir = resolve(option('dir', process.env.REVIEW_DIR || 'feedback'));
 /** The folder as people read it: relative to where the command runs. */
 const shown = relative(process.cwd(), dir) || '.';
 const store = createStore(dir);
@@ -116,7 +117,9 @@ switch (command) {
 			host: option('host', '127.0.0.1'),
 			root: option('root'),
 			proxy: option('proxy'),
-			inject: !flag('no-inject')
+			inject: !flag('no-inject'),
+			agent: option('agent'),
+			agentOnLan: flag('agent-lan')
 		}).catch((error) => fail(`review serve: ${error.message}`));
 		let mode =
 			'Answering /__review only: forward /__review/* from your dev server to this address.';

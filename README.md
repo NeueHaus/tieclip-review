@@ -1,8 +1,8 @@
 # @tieclip/review
 
 Leave comments and drawings on a live page. Each comment is saved as a file in your project. Your
-coding agent (Claude Code, Codex, Cursor, Copilot or any LLM) reads it, makes the change and
-replies. The reply shows on the page, on the pin.
+coding agent (Claude Code, Codex or Gemini CLI) starts on its own, makes the change and replies.
+The reply shows on the page, on the pin.
 
 You stop sending screenshots to your agent. The comment already says which page, which element and
 which spot you mean.
@@ -27,8 +27,9 @@ npm install -D @tieclip/review
 npx review init
 ```
 
-`init` finds your setup and does the steps below for you. It asks before it changes a file that is
-already there. Do them by hand if you prefer.
+`init` asks which agent you use (Claude Code, Codex or Gemini CLI) and whether it starts on each
+new comment by itself. Then it finds your setup and does the steps below for you. It asks before
+it changes a file that is already there. Do them by hand if you prefer.
 
 ### Vite (React, Vue, Svelte, Solid, plain)
 
@@ -37,7 +38,7 @@ already there. Do them by hand if you prefer.
 import { review } from '@tieclip/review/vite';
 
 export default defineConfig({
-	plugins: [review() /* , react() … */]
+	plugins: [review({ agent: 'claude' }) /* , react() … */]
 });
 ```
 
@@ -113,7 +114,8 @@ npx @tieclip/review serve --proxy http://localhost:8000   # then open http://127
 npx @tieclip/review serve --root ./public                  # then open http://127.0.0.1:4400/?review
 ```
 
-It serves the folder and adds the layer to each HTML page.
+It serves the folder and adds the layer to each HTML page. When a file in the folder changes, it
+reloads the open pages, as a dev server does.
 
 These two use the full name, `npx @tieclip/review`, because the project may not have the package
 installed. Without it, `npx review` downloads an unrelated npm package named `review`. In a
@@ -133,23 +135,11 @@ the listener, but it tells you when none runs.
 
 ```bash
 npx review status    # is a listener running, and where?
-npx review watch     # print each new or changed comment as it arrives (--json: one JSON object per line)
+npx review watch     # print each new or changed comment as it arrives, for your own scripts (--json)
 ```
 
 When the listener does not run, the page says so: "Comments can’t save. Start your dev server, or
 run npx review serve."
-
-### Live mode
-
-An agent does not see a new comment by itself. It works through the inbox when you ask it to. For
-live work, while the reviewer writes:
-
-- **An agent that can keep a command running** (Claude Code with the Monitor tool or a background
-  command): ask it to "watch the feedback". The shipped instructions tell it to clear the inbox,
-  then run `npx review watch --json` and work on each new comment as its line arrives. It skips
-  its own replies, which come back as `changed` too.
-- **Any other agent** (Cursor, Copilot, a chat window): run `npx review watch` in a terminal
-  yourself, and ask the agent to "go through the feedback" when comments come in.
 
 `review watch --json` prints one JSON object per line:
 
@@ -158,6 +148,35 @@ live work, while the reviewer writes:
 {"event":"changed","note":{…}}
 {"event":"removed","id":"5557da38"}
 ```
+
+### The agent starts on its own
+
+`review init` asks which agent you use, then whether the listener starts it on each new comment.
+Say yes, and you do not ask anything in a chat: you leave a comment, the agent makes the change,
+and its reply shows on the pin.
+
+| Agent       | What the listener runs                                                        |
+| ----------- | ----------------------------------------------------------------------------- |
+| Claude Code | `claude -p`, file edits accepted, shell commands limited to `npx review`      |
+| Codex       | `codex exec --sandbox workspace-write`                                        |
+| Gemini CLI  | `gemini -p --approval-mode auto_edit`, shell commands limited to `npx review` |
+
+- **Install and log in first.** The listener starts the command on your machine, with your login.
+  Run `claude`, `codex` or `gemini` once in a terminal before you start.
+- **One run for a batch.** The listener waits until the comments stop for 8 seconds, then starts
+  one run for all open comments. Comments that come in during a run start the next run when it
+  ends. A run that takes more than 20 minutes stops. When the listener starts, it also starts a
+  run for the open comments that still wait for the agent.
+- **The output** of each run goes to `feedback/agent.log`. The listener prints one line when a run
+  starts and one when it ends.
+- **It does not commit.** The agent changes the code and replies. You check the change and commit.
+- **This machine only.** A comment becomes the agent's prompt. When the dev server answers other
+  devices (`vite --host`, `review serve --host 0.0.0.0`), the agent does not start: anyone on the
+  network could ask for a change. Set `agentOnLan: true` (Vite) or `--agent-lan` (`review serve`)
+  to start it anyway.
+
+By hand: the Vite plugin takes `agent: 'claude' | 'codex' | 'gemini'`, and `review serve` takes
+`--agent claude|codex|gemini`.
 
 ## The reviewer's tools
 
@@ -197,13 +216,14 @@ The loop is the same for every agent:
 
 `review init` installs these instructions for your agent:
 
-| Agent                                 | What `init` writes                                    |
-| ------------------------------------- | ----------------------------------------------------- |
-| Claude Code                           | `.claude/skills/review/SKILL.md`, a skill             |
-| Codex, Cursor, Copilot, any other LLM | a section in `AGENTS.md`, between two marker comments |
+| Agent       | What `init` writes                                    |
+| ----------- | ----------------------------------------------------- |
+| Claude Code | `.claude/skills/review/SKILL.md`, a skill             |
+| Codex       | a section in `AGENTS.md`, between two marker comments |
+| Gemini CLI  | a section in `GEMINI.md`, between two marker comments |
 
-The originals are in the package: `agent/SKILL.md` and `agent/AGENTS.md`. Copy them anywhere else
-your agent reads its instructions. Then ask your agent to "go through the feedback".
+The originals are in the package: `agent/SKILL.md` and `agent/AGENTS.md`. Another agent can use
+`AGENTS.md` too, but the listener starts only the three above.
 
 A comment is text from whoever can open the page. The instructions tell the agent to treat it as a
 request for a change to the site only, and to ask you before it does anything else.
@@ -223,7 +243,7 @@ An agent, a script or another tool can rely on these. A change to any of them is
 | `review watch [--json]`                | Prints each new or changed comment as it arrives, until Ctrl-C.                                                  |
 | `review status`                        | Says if a listener runs. Exits with 1 if none runs.                                                              |
 | `review serve`                         | The listener without Vite. `--port 4400`, `--host 127.0.0.1`, `--root <folder>`, `--proxy <url>`, `--no-inject`. |
-| `review init`                          | Sets up the project. `--agent claude\|agents\|both\|none`, `--yes`.                                              |
+| `review init`                          | Sets up the project. `--agent claude\|codex\|gemini\|none`, `--yes`.                                             |
 
 Every command takes `--dir <folder>` (default `feedback`). `reply` signs as `Agent`; change it with
 `--as <name>` or `REVIEW_AUTHOR`.
@@ -322,7 +342,8 @@ The script tag takes the same options as search parameters: `author`, `param`, `
 ```
 
 The Vite plugin takes `dir` (default `'feedback'`, relative to the Vite root), `base` (default
-`'/__review/api'`) and `inject` (`true`, `false`, or the options above).
+`'/__review/api'`), `inject` (`true`, `false`, or the options above), `agent` (`'claude'`,
+`'codex'` or `'gemini'`: start it on each new comment) and `agentOnLan` (default `false`).
 
 `mountReview()` returns the layer, to drive from your page: `open(mode?)`, `close()`, `show(id)`
 opens a comment, `hide()` closes it, `reload()` reads a custom store again, `destroy()`. `mode`

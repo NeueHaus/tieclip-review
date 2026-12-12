@@ -4,6 +4,25 @@ All notable changes to `@tieclip/review`. The versions follow [semver](https://s
 stable interface is the command line, the JSON files in `feedback/notes/` and the `/__review/api`
 routes; a change to any of them is a major version.
 
+## 0.2.0 — 2026-12-12
+
+- The agent starts on its own. `review init` asks for the agent (Claude Code, Codex or Gemini CLI)
+  and whether the listener starts it on each new comment. The Vite plugin takes
+  `agent: 'claude' | 'codex' | 'gemini'`, and `review serve` takes `--agent`. The listener waits
+  until the comments stop for 8 seconds, then runs `claude -p`, `codex exec` or `gemini -p` once
+  for all open comments. At start, it also takes the open comments that still wait for the
+  agent. The output goes to `feedback/agent.log`. Codex is found on the PATH or inside the
+  ChatGPT app.
+- The agent does not start when the dev server answers other devices, unless `agentOnLan: true`
+  or `--agent-lan` says so: a comment becomes the agent's prompt.
+- `review init --agent` takes `claude`, `codex`, `gemini` or `none`. Gemini CLI gets its section
+  in `GEMINI.md`. The values `agents` and `both` are gone.
+- `review serve --root` reloads the open pages when a file in the folder changes, as a dev server
+  does, so the reviewer sees the agent's change next to its reply. A comment the reviewer is
+  typing holds the reload back.
+- The command line reads the folder from `$REVIEW_DIR` when `--dir` is not given.
+- The `review` bin path has no `./`, so npm keeps it on publish.
+
 ## 0.1.0 — 2026-12-11
 
 The first public version.
