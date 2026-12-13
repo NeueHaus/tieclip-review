@@ -371,19 +371,12 @@ Without a source, the comment still has the selector, the element's kind and tex
 
 ## Why it is built this way
 
-- **Its own chrome.** White surfaces, the system font, one radius scale, one icon grid. The tool
-  looks the same in every project, so a mark is never mistaken for the page. A host sets only the
-  colours of the marks.
 - **Comments point at elements, not pixels.** Each pin stores a CSS selector, the element's kind
-  and text, and, in Svelte dev builds (or with `locate`, any framework), the source file and line. The pin follows the element every
-  frame. Areas and drawings move by the same amount as the element under them.
-- **Shadow DOM.** The layer's styles cannot reach the page, and the page cannot break the layer.
-- **Files, not a service.** The dev store writes one JSON file per comment and an `INBOX.md`
-  summary, so an agent can read them with no setup.
-- **The keyboard opens on a tap.** iPadOS opens the keyboard only when a field gets focus inside
-  the tap, so the comment field takes focus at once. A drawing keeps the keyboard down.
-- **Motion with a purpose.** Cards grow from their pin, exits are shorter than enters, nothing
-  that follows the page animates, and reduced motion keeps only short fades (`src/motion.ts`).
+  and text, and, when the framework says, the source file and line. The pin follows the element
+  when the layout changes.
+- **Shadow DOM.** The layer's styles cannot reach your page, and your page cannot break the layer.
+- **Files, not a service.** One JSON file per comment and an `INBOX.md`, so an agent reads them
+  with no setup and no account.
 
 ## Limits
 
@@ -395,7 +388,7 @@ Without a source, the comment still has the selector, the element's kind and tex
 
 ## Authors
 
-Made by Alessandro Amato and [Tom](https://github.com/tom-mu) at [Tieclip](https://tieclip.ai). We
+Made by [Alessandro Amato](https://github.com/nopale) and [Tom](https://github.com/tom-mu) at [Tieclip](https://tieclip.ai). We
 build our own tools for our client work, and release some of them. Issues and pull requests are
 welcome on [GitHub](https://github.com/NeueHaus/tieclip-review/issues).
 
